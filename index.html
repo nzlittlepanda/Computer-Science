@@ -1,0 +1,573 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Dodge the Baklava</title>
+
+<style>
+*{
+    margin:0;
+    padding:0;
+    box-sizing:border-box;
+    font-family:Arial, Helvetica, sans-serif;
+}
+
+body{
+    display:flex;
+    justify-content:center;
+    align-items:center;
+    height:100vh;
+    background:#87CEEB;
+    overflow:hidden;
+}
+
+#gameContainer{
+    position:relative;
+    width:900px;
+    height:600px;
+    overflow:hidden;
+    border:4px solid #222;
+    border-radius:12px;
+    background:
+        linear-gradient(to bottom,
+        #87CEEB 0%,
+        #87CEEB 70%,
+        #58b34f 70%,
+        #3c8a35 100%);
+}
+
+/* Forest */
+.tree{
+    position:absolute;
+    bottom:90px;
+    font-size:70px;
+    user-select:none;
+}
+
+#ui{
+    position:absolute;
+    top:10px;
+    left:10px;
+    z-index:20;
+    background:rgba(255,255,255,0.85);
+    padding:10px;
+    border-radius:10px;
+    font-weight:bold;
+}
+
+#message{
+    position:absolute;
+    top:75px;
+    left:50%;
+    transform:translateX(-50%);
+    background:rgba(0,0,0,0.8);
+    color:white;
+    padding:12px 20px;
+    border-radius:10px;
+    display:none;
+    z-index:30;
+    text-align:center;
+}
+
+#player{
+    position:absolute;
+    width:80px;
+    height:80px;
+    left:410px;
+    bottom:30px;
+    text-align:center;
+    z-index:10;
+}
+
+#playerName{
+    position:absolute;
+    top:-22px;
+    left:-20px;
+    width:120px;
+    font-weight:bold;
+    color:#111;
+}
+
+#playerBody{
+    font-size:52px;
+}
+
+.baklava{
+    position:absolute;
+    font-size:35px;
+    user-select:none;
+}
+
+.powerup{
+    position:absolute;
+    font-size:35px;
+    user-select:none;
+}
+
+.screen{
+    position:absolute;
+    inset:0;
+    background:rgba(0,0,0,0.75);
+    color:white;
+    display:flex;
+    flex-direction:column;
+    justify-content:center;
+    align-items:center;
+    text-align:center;
+    z-index:100;
+}
+
+.hidden{
+    display:none;
+}
+
+.screen h1{
+    margin-bottom:20px;
+    font-size:48px;
+}
+
+.screen p{
+    max-width:650px;
+    line-height:1.6;
+    margin-bottom:20px;
+}
+
+button{
+    padding:12px 25px;
+    font-size:18px;
+    border:none;
+    border-radius:8px;
+    cursor:pointer;
+}
+
+button:hover{
+    transform:scale(1.05);
+}
+</style>
+</head>
+<body>
+
+<div id="gameContainer">
+
+    <!-- Forest -->
+    <div class="tree" style="left:20px;">🌲</div>
+    <div class="tree" style="left:130px;">🌳</div>
+    <div class="tree" style="left:260px;">🌲</div>
+    <div class="tree" style="left:390px;">🌳</div>
+    <div class="tree" style="left:520px;">🌲</div>
+    <div class="tree" style="left:650px;">🌳</div>
+    <div class="tree" style="left:790px;">🌲</div>
+
+    <div id="ui">
+        Score: <span id="score">0</span><br>
+        Lives: <span id="lives">3</span><br>
+        Time: <span id="time">0</span>s
+    </div>
+
+    <div id="message"></div>
+
+    <div id="player">
+        <div id="playerName">Mr. Serkar</div>
+        <div id="playerBody">🧍</div>
+    </div>
+
+    <div id="startScreen" class="screen">
+        <h1>Dodge the Baklava</h1>
+        <p>
+            Use Arrow Keys or WASD to move.<br>
+            Jump with W, Up Arrow, or Space.<br><br>
+            Avoid falling Baklavas 🥮 and survive as long as possible.<br>
+            Collect Turkish Coffee ☕ for a temporary speed boost.
+        </p>
+        <button id="startBtn">Start Game</button>
+    </div>
+
+    <div id="gameOverScreen" class="screen hidden">
+        <h1>Game Over</h1>
+        <p id="finalStats"></p>
+        <button id="restartBtn">Restart</button>
+    </div>
+
+</div>
+
+<script>
+const game = document.getElementById("gameContainer");
+const player = document.getElementById("player");
+
+const scoreDisplay = document.getElementById("score");
+const livesDisplay = document.getElementById("lives");
+const timeDisplay = document.getElementById("time");
+const messageBox = document.getElementById("message");
+
+const startScreen = document.getElementById("startScreen");
+const gameOverScreen = document.getElementById("gameOverScreen");
+const finalStats = document.getElementById("finalStats");
+
+const GAME_WIDTH = 900;
+const PLAYER_WIDTH = 80;
+const GROUND_Y = 30;
+
+let gameRunning = false;
+let animationFrame = null;
+
+let score = 0;
+let lives = 3;
+let survivalTime = 0;
+
+let playerX = 410;
+let playerY = 0;
+
+let moveLeft = false;
+let moveRight = false;
+
+let gravity = 0.75;
+let jumpVelocity = 0;
+let isJumping = false;
+
+let baseSpeed = 6;
+let playerSpeed = baseSpeed;
+
+let baklavas = [];
+let powerups = [];
+
+let fallSpeed = 3;
+
+let lastSpawn = 0;
+let lastPowerupSpawn = 0;
+let startTimestamp = 0;
+
+let activeTimeouts = [];
+
+/* Message display */
+function showMessage(text){
+
+    messageBox.textContent = text;
+    messageBox.style.display = "block";
+
+    const timeout = setTimeout(()=>{
+        messageBox.style.display = "none";
+    },2000);
+
+    activeTimeouts.push(timeout);
+}
+
+function updateUI(){
+    scoreDisplay.textContent = score;
+    livesDisplay.textContent = lives;
+    timeDisplay.textContent = survivalTime;
+}
+
+function clearObjects(){
+
+    baklavas.forEach(b => b.el.remove());
+    powerups.forEach(p => p.el.remove());
+
+    baklavas = [];
+    powerups = [];
+}
+
+function startGame(){
+
+    cancelAnimationFrame(animationFrame);
+
+    activeTimeouts.forEach(clearTimeout);
+    activeTimeouts = [];
+
+    clearObjects();
+
+    gameRunning = true;
+
+    score = 0;
+    lives = 3;
+    survivalTime = 0;
+
+    playerX = 410;
+    playerY = 0;
+
+    playerSpeed = baseSpeed;
+
+    moveLeft = false;
+    moveRight = false;
+
+    jumpVelocity = 0;
+    isJumping = false;
+
+    fallSpeed = 3;
+
+    startTimestamp = performance.now();
+
+    updateUI();
+
+    player.style.left = playerX + "px";
+    player.style.bottom = GROUND_Y + "px";
+
+    startScreen.classList.add("hidden");
+    gameOverScreen.classList.add("hidden");
+
+    lastSpawn = performance.now();
+    lastPowerupSpawn = performance.now();
+
+    animationFrame = requestAnimationFrame(gameLoop);
+}
+
+function gameOver(){
+
+    gameRunning = false;
+
+    cancelAnimationFrame(animationFrame);
+
+    finalStats.innerHTML =
+        "Final Score: <strong>" + score + "</strong><br>" +
+        "Survival Time: <strong>" + survivalTime + " seconds</strong>";
+
+    gameOverScreen.classList.remove("hidden");
+}
+
+function spawnBaklava(){
+
+    const el = document.createElement("div");
+    el.className = "baklava";
+    el.textContent = "🥮";
+
+    const x = Math.random() * (GAME_WIDTH - 40);
+
+    el.style.left = x + "px";
+    el.style.top = "-40px";
+
+    game.appendChild(el);
+
+    baklavas.push({
+        el,
+        x,
+        y:-40
+    });
+}
+
+function spawnPowerup(){
+
+    const el = document.createElement("div");
+    el.className = "powerup";
+    el.textContent = "☕";
+
+    const x = Math.random() * (GAME_WIDTH - 40);
+
+    el.style.left = x + "px";
+    el.style.top = "-40px";
+
+    game.appendChild(el);
+
+    powerups.push({
+        el,
+        x,
+        y:-40
+    });
+}
+
+function activateCoffee(){
+
+    playerSpeed = baseSpeed * 1.8;
+
+    showMessage(
+        "Power-up! Turkish coffee gave you more speed!"
+    );
+
+    const timeout = setTimeout(()=>{
+        if(gameRunning){
+            playerSpeed = baseSpeed;
+        }
+    },5000);
+
+    activeTimeouts.push(timeout);
+}
+
+function jump(){
+
+    if(!isJumping){
+        isJumping = true;
+        jumpVelocity = 14;
+    }
+}
+
+/*
+Collision detection:
+Checks whether the rectangles of two
+objects overlap. If they overlap,
+the objects have collided.
+*/
+function isColliding(rect1, rect2){
+
+    return (
+        rect1.left < rect2.right &&
+        rect1.right > rect2.left &&
+        rect1.top < rect2.bottom &&
+        rect1.bottom > rect2.top
+    );
+}
+
+function gameLoop(now){
+
+    if(!gameRunning) return;
+
+    /*
+    Player movement:
+    Allows movement left/right
+    both on the ground and while jumping.
+    */
+    if(moveLeft){
+        playerX -= playerSpeed;
+    }
+
+    if(moveRight){
+        playerX += playerSpeed;
+    }
+
+    /* Keep player fully visible */
+    playerX = Math.max(
+        0,
+        Math.min(GAME_WIDTH - PLAYER_WIDTH, playerX)
+    );
+
+    if(isJumping){
+
+        playerY += jumpVelocity;
+        jumpVelocity -= gravity;
+
+        if(playerY <= 0){
+            playerY = 0;
+            jumpVelocity = 0;
+            isJumping = false;
+        }
+    }
+
+    player.style.left = playerX + "px";
+    player.style.bottom = (GROUND_Y + playerY) + "px";
+
+    if(now - lastSpawn > 800){
+        spawnBaklava();
+        lastSpawn = now;
+    }
+
+    if(now - lastPowerupSpawn > 9000){
+        spawnPowerup();
+        lastPowerupSpawn = now;
+    }
+
+    fallSpeed += 0.0008;
+
+    const playerRect = player.getBoundingClientRect();
+
+    for(let i = baklavas.length - 1; i >= 0; i--){
+
+        const b = baklavas[i];
+
+        b.y += fallSpeed;
+        b.el.style.top = b.y + "px";
+
+        const baklavaRect = b.el.getBoundingClientRect();
+
+        if(isColliding(playerRect, baklavaRect)){
+
+            lives--;
+            updateUI();
+
+            showMessage(
+                "Oh no, Mr. Serkar got hit by the Baklava!"
+            );
+
+            b.el.remove();
+            baklavas.splice(i,1);
+
+            if(lives <= 0){
+                gameOver();
+                return;
+            }
+
+            continue;
+        }
+
+        if(b.y > 650){
+            b.el.remove();
+            baklavas.splice(i,1);
+        }
+    }
+
+    for(let i = powerups.length - 1; i >= 0; i--){
+
+        const p = powerups[i];
+
+        p.y += fallSpeed * 0.8;
+        p.el.style.top = p.y + "px";
+
+        const powerRect = p.el.getBoundingClientRect();
+
+        if(isColliding(playerRect, powerRect)){
+
+            activateCoffee();
+
+            p.el.remove();
+            powerups.splice(i,1);
+
+            continue;
+        }
+
+        if(p.y > 650){
+            p.el.remove();
+            powerups.splice(i,1);
+        }
+    }
+
+    survivalTime = Math.floor(
+        (performance.now() - startTimestamp) / 1000
+    );
+
+    score += 1;
+
+    updateUI();
+
+    animationFrame = requestAnimationFrame(gameLoop);
+}
+
+document.addEventListener("keydown", e => {
+
+    const key = e.key.toLowerCase();
+
+    if(key === "arrowleft" || key === "a"){
+        moveLeft = true;
+    }
+
+    if(key === "arrowright" || key === "d"){
+        moveRight = true;
+    }
+
+    if(
+        key === "arrowup" ||
+        key === "w" ||
+        key === " "
+    ){
+        jump();
+    }
+});
+
+document.addEventListener("keyup", e => {
+
+    const key = e.key.toLowerCase();
+
+    if(key === "arrowleft" || key === "a"){
+        moveLeft = false;
+    }
+
+    if(key === "arrowright" || key === "d"){
+        moveRight = false;
+    }
+});
+
+document.getElementById("startBtn")
+.addEventListener("click", startGame);
+
+document.getElementById("restartBtn")
+.addEventListener("click", startGame);
+</script>
+
+</body>
+</html>
